@@ -1,26 +1,34 @@
 """Web UI that handles the pause, streams node progress and shows evidence. Run: streamlit run app.py"""
-import json, uuid
+import json, os, uuid
+from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
-from scout import config  # noqa: F401  (loads .env first)
-from scout.preflight import check_env
+# Hosting (Streamlit Cloud): expose secrets as environment variables BEFORE the scout package reads its config.
+try:
+    for _k, _v in st.secrets.items():
+        if isinstance(_v, str):
+            os.environ.setdefault(_k, _v)
+except Exception:
+    pass
+
+import pandas as pd
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
+from scout import config  # noqa: F401  (loads .env first when running locally)
 from scout.graph import build_graph
 from scout.memory import get_store
+from scout.preflight import check_env
 from scout.render import to_markdown
 from scout.schemas import MarketBrief
 
 st.set_page_config(page_title="Talent Market Scout", page_icon="🔎", layout="wide")
 st.title("🔎 Talent Market Scout")
-_problems = check_env()
-if _problems:
-    st.error("Setup problem(s):\n\n" + "\n".join(f"- {p}" for p in _problems))
-    st.stop()
 st.caption("Human-in-the-loop LangGraph agent · every number traces to real postings")
+
+EXAMPLE = Path(__file__).parent / "samples" / "02_ambiguous_engineer_texas" / "brief.json"
+PASSCODE = os.getenv("APP_PASSCODE", "").strip()      # optional: protects live runs (and the API quota) on a public link
 
 STEPS = {"intake": "Understanding the request", "ask_user": "Waiting for your answers", "plan": "Planning the search",
          "approve_plan": "Plan review", "fetch": "Fetching live postings (tool calls)", "broaden": "Too few postings, broadening search",
@@ -35,7 +43,7 @@ def get_graph():                 # one MemorySaver shared across reruns so pause
 
 graph, ss = get_graph(), st.session_state
 ss.setdefault("thread", str(uuid.uuid4())); ss.setdefault("pending", None); ss.setdefault("brief", None)
-ss.setdefault("trace", [])
+ss.setdefault("trace", []); ss.setdefault("authed", False)
 cfg = {"configurable": {"thread_id": ss.thread}}
 
 with st.sidebar:
@@ -63,7 +71,7 @@ def advance(inp):
     ss.brief = None if interrupted else graph.get_state(cfg).values.get("brief")
 
 
-if ss.pending is None and ss.brief is None:
+def live_form():
     with st.form("req"):
         role = st.text_input("Role", placeholder="Data Analyst")
         loc = st.text_input("Location", placeholder="Bangalore")
@@ -75,6 +83,30 @@ if ss.pending is None and ss.brief is None:
             req = {k: v for k, v in dict(role=role, location=loc, seniority=seniority, currency=currency).items() if v}
             advance({"request": req, "user_id": "web-user", "approve_plan": approve})
             st.rerun()
+
+
+if ss.pending is None and ss.brief is None:
+    live, example = st.tabs(["Run a live search", "See an example (no API calls)"])
+    with example:
+        st.write("A saved real run: the request 'Engineer, Texas' was ambiguous, so the agent asked what kind of engineer "
+                 "and which city, and the answers were Software Engineer and Austin.")
+        if EXAMPLE.exists() and st.button("Load the example brief"):
+            ss.brief = json.loads(EXAMPLE.read_text(encoding="utf-8")); st.rerun()
+    with live:
+        problems = check_env()
+        if problems:
+            st.error("Live runs are not configured:\n\n" + "\n".join(f"- {p}" for p in problems))
+        elif PASSCODE and not ss.authed:
+            st.info("Live searches use a small API quota, so they need an access code.")
+            with st.form("auth"):
+                code = st.text_input("Access code", type="password")
+                if st.form_submit_button("Unlock"):
+                    if code == PASSCODE:
+                        ss.authed = True; st.rerun()
+                    else:
+                        st.error("Wrong code.")
+        else:
+            live_form()
 
 elif ss.pending and ss.pending["type"] == "clarify":
     st.info("The request is ambiguous. A few quick questions before I spend any API calls:")

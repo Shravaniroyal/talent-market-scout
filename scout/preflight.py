@@ -13,13 +13,9 @@ PROVIDER_KEYS = {
 
 def check_env() -> list[str]:
     problems = []
-    env, root = config.ROOT / ".env", config.ROOT
-    if not env.exists():
-        hint = " Found '.env.txt': rename it to '.env' (Notepad adds .txt)." if (root / ".env.txt").exists() else ""
-        problems.append(f"No .env file in {root}.{hint} Copy .env.example to .env and fill in your keys.")
     for var in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
         if not os.getenv(var, "").strip():
-            problems.append(f"{var} is missing or empty in .env (line must look like {var}=your_value, no quotes).")
+            problems.append(f"{var} is missing or empty (line must look like {var}=your_value, no quotes).")
     seen = set()
     for model in (config.LLM_MODEL, config.EXTRACT_MODEL, config.FALLBACK_MODEL):
         provider = model.split(":")[0]
@@ -28,7 +24,11 @@ def check_env() -> list[str]:
         seen.add(provider)
         keys = PROVIDER_KEYS.get(provider)
         if keys and not any(os.getenv(k, "").strip() for k in keys):
-            problems.append(f"Model '{model}' needs {' or '.join(keys)} in .env, but it is missing or empty.")
+            problems.append(f"Model '{model}' needs {' or '.join(keys)}, but it is missing or empty.")
+    if problems and not (config.ROOT / ".env").exists():
+        hint = " Found '.env.txt': rename it to '.env' (Notepad adds .txt)." if (config.ROOT / ".env.txt").exists() else ""
+        problems.append(f"No .env file in {config.ROOT}.{hint} Copy .env.example to .env and fill it in "
+                        "(not needed when the variables are set as hosting secrets).")
     return problems
 
 

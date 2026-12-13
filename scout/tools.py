@@ -10,7 +10,17 @@ import requests
 from langchain_core.tools import tool
 
 ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
-CACHE_DIR = pathlib.Path(os.getenv("ADZUNA_CACHE_DIR", ".adzuna_cache"))
+def _default_cache_dir() -> pathlib.Path:
+    import tempfile
+    p = pathlib.Path(os.getenv("ADZUNA_CACHE_DIR", ".adzuna_cache"))
+    try:
+        p.mkdir(exist_ok=True)
+        return p
+    except OSError:            # read-only working directory (some hosts): use the temp dir
+        return pathlib.Path(tempfile.gettempdir()) / "adzuna_cache"
+
+
+CACHE_DIR = _default_cache_dir()
 CACHE_TTL_S = 24 * 3600
 
 
