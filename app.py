@@ -113,7 +113,7 @@ elif ss.brief:
     st.markdown(to_markdown(b))
     with st.expander("Evidence: browse the source postings behind the numbers"):
         rows = [{"id": i, **ev["sources"][i], "has_pay": i in set(ev["salary_ids"])} for i in ev["relevant_ids"]]
-        st.dataframe(pd.DataFrame(rows), use_container_width=True,
+        st.dataframe(pd.DataFrame(rows), width="stretch",
                      column_config={"url": st.column_config.LinkColumn("posting")})
     st.download_button("Download JSON", b.model_dump_json(indent=2), "brief.json")
     st.download_button("Download Markdown", to_markdown(b), "brief.md")
